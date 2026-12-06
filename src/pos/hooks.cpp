@@ -2208,9 +2208,11 @@ bool FastBlocksHooks::FollowerRound(sidechain::Follower& follower) const
     // bidding a little more, once.
     // A validator's own bid is also made again, for the same mainchain block, when its policy bids a tenth more
     // than the bid in the mempool (the stall pressure rose, blocks were missed, the policy changed): mainchain
-    // blocks may be hours apart.
+    // blocks may be hours apart. And once it is -validatoranchorbidrefresh old with the chain moved on (8.4.2): a
+    // ticket names the block of its time, and an anchor counts the chain's unanchored run from the block it anchors.
     bool again{false};
     bool raise{false};
+    bool refresh{false};
     CAmount last_offer{0};
     {
         LOCK(m_anchor_mutex);
@@ -2219,6 +2221,9 @@ bool FastBlocksHooks::FollowerRound(sidechain::Follower& follower) const
         if (m_bid.main_tip == main_tip && m_bid.made) {
             const BidDecision now{decide(m_bid_inputs.pot)};
             raise = now.bid && now.amount >= m_bid.offer + sidechain::Follower::MIN_OFFER && now.amount > m_bid.offer + m_bid.offer / 10;
+            refresh = !raise && now.bid && m_refresh_seconds > 0 && m_bid.time > 0 && !m_bid.anchored.IsNull() && m_bid.anchored != tip->GetBlockHash() &&
+                      TicksSinceEpoch<std::chrono::seconds>(NodeClock::now()) - m_bid.time >= m_refresh_seconds;
+            if (refresh) raise = true;
             if (raise) {
                 last_offer = m_bid.offer;
             } else {
@@ -2302,6 +2307,11 @@ bool FastBlocksHooks::FollowerRound(sidechain::Follower& follower) const
             m_bid = Bid{.main_tip = main_tip, .offer = offer, .after_anchor_point = !pending, .made = true};
         }
     }
+    if (refresh) {
+        LOCK(m_anchor_mutex);
+        LogInfo("FastBlocks: the bid for mainchain block %d is %d s old and its ticket names block %s: made again for the tip", main_height + 1,
+                TicksSinceEpoch<std::chrono::seconds>(NodeClock::now()) - m_bid.time, m_bid.anchored.ToString());
+    }
     std::string error;
     // (Whatever mainchain block the request follows: a ticket does not depend on it. A request made as
     // the mainchain moved on is in its mempool all the same, for the next block: its ticket must be
@@ -2318,13 +2328,15 @@ bool FastBlocksHooks::FollowerRound(sidechain::Follower& follower) const
     {
         LOCK(m_anchor_mutex);
         m_bid.offer = offer;
+        m_bid.time = TicksSinceEpoch<std::chrono::seconds>(NodeClock::now());
+        m_bid.anchored = ticket.anchored;
         // Made again for the same mainchain block: the request replaced the one before in the mempool.
         if ((again || raise) && !m_bid_history.empty() && m_bid_history.back().main_tip == main_tip) m_bid_history.pop_back();
         note(main_height, main_tip, ticket.Hash(), offer, decision);
     }
     AddTicket(ticket, /*own=*/true);
     RelayTicket(ticket);
-    LogInfo("FastBlocks: anchor ticket %s for block %s, %d offered%s", ticket.Hash().ToString(), ticket.anchored.ToString(), offer, again ? " (again, for a block after the last acknowledgement)" : raise ? " (raised, for the same mainchain block)" : "");
+    LogInfo("FastBlocks: anchor ticket %s for block %s, %d offered%s", ticket.Hash().ToString(), ticket.anchored.ToString(), offer, again ? " (again, for a block after the last acknowledgement)" : refresh ? " (refreshed: the newest block, for the same mainchain block)" : raise ? " (raised, for the same mainchain block)" : "");
     LogInfo("FastBlocks: anchor bid %s for mainchain block %d (%s, stall pressure %.2f): %s", FormatMoney(offer), main_height + 1, decision.trigger, decision.pressure, decision.reason);
     return true;
 }
@@ -3225,6 +3237,9 @@ void FastBlocksHooks::StartServices(node::NodeContext& node) const
         // Not while behind (8.3.9): the time with peers before the tip is trusted (none on regtest: a lone node bids).
         const int64_t catchup{m_chain_params.GetChainType() == ChainType::REGTEST ? 0 : DEFAULT_ANCHOR_CATCHUP_SECONDS};
         m_catchup_seconds = std::max<int64_t>(0, node.args ? node.args->GetIntArg("-validatoranchorbidcatchup", catchup) : catchup);
+        // A waiting bid made again for the tip (8.4.2): on eCash mainnet a mainchain block came 12 hours after the one
+        // before (2026-12-06), and the anchor it carried anchored the block the bid had named then, 12 hours old.
+        m_refresh_seconds = std::max<int64_t>(0, node.args ? node.args->GetIntArg("-validatoranchorbidrefresh", DEFAULT_ANCHOR_REFRESH_SECONDS) : DEFAULT_ANCHOR_REFRESH_SECONDS);
     }
     // The bids made and what landed cost, as before the restart (the period's cap, the stale rule).
     if (node.args) LoadBids(node.args->GetDataDirNet() / BID_FILE);

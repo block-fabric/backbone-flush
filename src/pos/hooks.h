@@ -706,6 +706,10 @@ private:
         bool again{false};
         //! Whether a ticket was made at all (none while there was no block to anchor after the waiting commitment's).
         bool made{false};
+        //! When its ticket was made, and the block it anchors: a bid that waits long for a mainchain block names a block
+        //! that falls behind the tip (-validatoranchorbidrefresh).
+        int64_t time{0};
+        uint256 anchored;
     };
     mutable Bid m_bid GUARDED_BY(m_anchor_mutex);
     //! A validator's own anchorer, if this node is a validator.
@@ -758,6 +762,8 @@ private:
     //! when a better header's wait began or the tip last moved during it (-1: no better header); why the bids wait as the
     //! last round found it (empty: caught up), and its kind as logged.
     mutable int64_t m_catchup_seconds GUARDED_BY(m_anchor_mutex){0};
+    //! A bid in the mainchain's mempool is made again for the tip once it is this old (8.4.2, -validatoranchorbidrefresh); 0: never.
+    mutable int64_t m_refresh_seconds GUARDED_BY(m_anchor_mutex){0};
     mutable int64_t m_peers_since GUARDED_BY(m_anchor_mutex){-1};
     mutable uint256 m_catchup_tip GUARDED_BY(m_anchor_mutex);
     mutable int64_t m_catchup_mark GUARDED_BY(m_anchor_mutex){-1};

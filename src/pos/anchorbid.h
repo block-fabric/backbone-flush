@@ -433,6 +433,8 @@ inline constexpr int64_t CATCHUP_HEADER_PATIENCE_SECONDS{600};
 //! A header at most one block above the tip is how every new block comes (its header, then its block, a second or two
 //! later): it holds the bids back only once its block has not come for this long (a slot).
 inline constexpr int64_t CATCHUP_HEADER_GRACE_SECONDS{15};
+//! -validatoranchorbidrefresh's default: a waiting bid names the tip again every 30 minutes (8.4.2).
+inline constexpr int64_t DEFAULT_ANCHOR_REFRESH_SECONDS{1800};
 //! -validatoranchorbidcatchup's default (0 on regtest).
 inline constexpr int64_t DEFAULT_ANCHOR_CATCHUP_SECONDS{60};
 
