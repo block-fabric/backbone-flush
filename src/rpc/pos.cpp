@@ -583,11 +583,11 @@ RPCMethod getposinfo()
             {RPCResult::Type::STR_HEX, "anchorpoint", /*optional=*/true, "The last block that took the peg actions: the next ticket anchors it or a block after it"},
             {RPCResult::Type::NUM, "lastposslot", "Slot of the last block of stake on the active chain, -1 if none"},
             {RPCResult::Type::NUM, "firstunanchoredslot", "Slot of the first block of stake no anchor covers, -1 if none"},
-            {RPCResult::Type::NUM, "maxunanchoredslots", "Blocks of stake go on for this many slots after the first one no anchor covers (max_unanchored_slots, or the long-gap rule's from gapepoch): how long the chain runs without a mainchain block, now"},
+            {RPCResult::Type::NUM, "maxunanchoredslots", "Blocks of stake go on for this many slots after the first one no anchor covers (max_unanchored_slots, or the long-gap rule's from gapepoch, or the 24-hour rule's from gap24epoch): how long the chain runs without a mainchain block, now"},
             {RPCResult::Type::NUM, "setleadseconds", "The validator set of the current epoch is fixed by an anchor at least an epoch, and at least this long, before it starts (set_lead_seconds, or the long-gap rule's)"},
             {RPCResult::Type::NUM, "seedlookaheadseconds", "The seed of the current epoch is the mainchain block whose median time is this long before it starts (seed_lookahead_seconds, or the long-gap rule's)"},
             {RPCResult::Type::NUM, "gapepoch", "The first epoch of the long-gap rule (blocks of stake go on for 24 hours without BMM, and no seed stops them first), -1 if never"},
-            {RPCResult::Type::NUM, "gap24epoch", "The first epoch of the 24-hour rule (eCash mainnet: the unanchored limit 24 hours, the seed lookahead and the set lead rising to 48 hours an hour an epoch), -1 if never"},
+            {RPCResult::Type::NUM, "gap24epoch", "The first epoch of the 24-hour rule (eCash mainnet: the unanchored limit 24 hours rather than 16; the seed lookahead and the set lead unchanged), -1 if never"},
             {RPCResult::Type::OBJ, "gap", /*optional=*/true, "How long blocks of stake can go on if no mainchain block comes from now (with a mainchain record)",
             {
                 {RPCResult::Type::NUM_TIME, "mainmediantime", "The median time of the last mainchain block on record"},

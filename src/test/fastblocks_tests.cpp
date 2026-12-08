@@ -2390,25 +2390,21 @@ BOOST_AUTO_TEST_CASE(bootstrap_rule)
 
 BOOST_AUTO_TEST_CASE(gap24_rule)
 {
-    // eCash mainnet's 24-hour rule (owner request 2026-12-08): from epoch 1200 (2026-12-18 23:17:51 UTC, at least a week
-    // after the change) the unanchored limit is 24 hours, and the seed lookahead and the set lead rise from 32 hours to 48
-    // by an hour an epoch. Before it, every value is 8.4.1's: the same parameters with the rule never.
+    // eCash mainnet's 24-hour rule (owner request and decisions 2026-12-08): from epoch 1536 (2027-01-01 23:17:51 UTC) the
+    // unanchored limit is 24 hours; the seed lookahead and the set lead stay 32 hours. Before it, every value is 8.4.1's:
+    // the same parameters with the rule never.
     const Consensus::PosParams e{CChainParams::Ecash(ChainType::ECASH)->GetConsensus().pos};
     Consensus::PosParams old{e};
     old.gap24_epoch = std::numeric_limits<int64_t>::max();
     const int64_t n{e.slots_per_epoch};
-    const int64_t g{1200};
+    const int64_t g{1536};
     BOOST_REQUIRE_EQUAL(e.gap24_epoch, g);
-    BOOST_CHECK_EQUAL(pos::SlotTime(g * n, e), 1797635871);              // 2026-12-18 23:17:51 UTC
+    BOOST_CHECK_EQUAL(pos::SlotTime(g * n, e), 1798845471);              // 2027-01-01 23:17:51 UTC
     BOOST_CHECK_GE(pos::SlotTime(g * n, e), 1796688000 + 7 * 24 * 3600); // a week after 2026-12-08 00:00 UTC at least
     // 8.4.1's limits, before.
     BOOST_CHECK_EQUAL(old.MaxUnanchoredSlotsEver(), 3840);
     BOOST_CHECK_EQUAL(old.MaxUnanchoredSlots(g * n), 3840);
     for (int64_t epoch{0}; epoch < g; ++epoch) {
-        BOOST_CHECK_EQUAL(e.SeedLookahead(epoch), old.SeedLookahead(epoch));
-        BOOST_CHECK_EQUAL(e.SetLead(epoch), old.SetLead(epoch));
-        BOOST_CHECK_EQUAL(pos::SeedTime(epoch, e), pos::SeedTime(epoch, old));
-        BOOST_CHECK_EQUAL(pos::SetBoundary(epoch, e), pos::SetBoundary(epoch, old));
         BOOST_CHECK_EQUAL(e.MaxUnanchoredSlots(epoch * n), old.MaxUnanchoredSlots(epoch * n));
         BOOST_CHECK_EQUAL(e.MaxUnanchoredSlots(epoch * n + n - 1), old.MaxUnanchoredSlots(epoch * n + n - 1));
     }
@@ -2420,87 +2416,52 @@ BOOST_AUTO_TEST_CASE(gap24_rule)
     BOOST_CHECK_EQUAL(e.MaxUnanchoredSlotsEver(), 5760);
     BOOST_CHECK_EQUAL(e.MaxUnanchoredSlotsEver(), FASTBLOCKS_GAP_MAX_UNANCHORED_SLOTS);
     BOOST_CHECK_GT(int64_t{DRIVECHAIN_UNDO_DEPTH}, 2 * e.MaxUnanchoredSlotsEver() + 1000);
-    // The leads: 32 hours before; from the rule's epoch 32 + k hours k epochs in, 48 from epoch 1216.
-    BOOST_CHECK_EQUAL(e.SeedLookahead(g - 1), 32 * 3600);
-    BOOST_CHECK_EQUAL(e.SetLead(g - 1), 32 * 3600);
-    for (int64_t k{0}; k <= 40; ++k) {
-        const int64_t lead{std::min<int64_t>(32 + k, 48) * 3600};
-        BOOST_CHECK_EQUAL(e.SeedLookahead(g + k), lead);
-        BOOST_CHECK_EQUAL(e.SetLead(g + k), lead);
-    }
-    BOOST_CHECK_EQUAL(e.SeedLookahead(1'000'000), 48 * 3600);
-    // The seed's time and the set boundary stay at the rule's epoch's start less 32 hours through epoch 1216 (17 epochs
-    // share that set and seed block), then move on an epoch an epoch.
-    const int64_t held{pos::SlotTime(g * n, e) - 32 * 3600};
-    for (int64_t k{0}; k <= 16; ++k) {
-        BOOST_CHECK_EQUAL(pos::SeedTime(g + k, e), held);
-        BOOST_CHECK_EQUAL(pos::SlotTime(pos::SetBoundary(g + k, e), e), held);
-    }
-    BOOST_CHECK_EQUAL(pos::SeedTime(g - 1, e), held - n * e.slot_seconds);
-    BOOST_CHECK_EQUAL(pos::SeedTime(g + 17, e), held + n * e.slot_seconds);
-    BOOST_CHECK_EQUAL(pos::SetBoundary(g + 17, e), pos::SetBoundary(g + 16, e) + n);
-    // Never back, never more than an epoch on (no set fixed changed, the pruning of the sets; no anchor skipped), and every
-    // set fixed at its seed's time or before (from 102, after the bootstrap), across the rule.
+    // The seeds and the sets: 8.4.1's for every epoch, across the switch too; the leads 32 hours; the set boundary never
+    // back, never more than an epoch on, and every set fixed at its seed's time or before (from 102, after the bootstrap).
     int64_t last_boundary{pos::SetBoundary(0, e)};
-    int64_t last_seed{pos::SeedTime(0, e)};
     for (int64_t epoch{1}; epoch < g + 400; ++epoch) {
+        BOOST_CHECK_EQUAL(e.SeedLookahead(epoch), old.SeedLookahead(epoch));
+        BOOST_CHECK_EQUAL(e.SetLead(epoch), old.SetLead(epoch));
+        BOOST_CHECK_EQUAL(pos::SeedTime(epoch, e), pos::SeedTime(epoch, old));
         const int64_t boundary{pos::SetBoundary(epoch, e)};
-        const int64_t seed{pos::SeedTime(epoch, e)};
+        BOOST_CHECK_EQUAL(boundary, pos::SetBoundary(epoch, old));
         BOOST_CHECK_GE(boundary, last_boundary);
         BOOST_CHECK_LE(boundary - last_boundary, n);
-        BOOST_CHECK_GE(seed, last_seed);
-        if (epoch >= 102) BOOST_CHECK_LE(pos::SlotTime(boundary, e), seed);
+        if (epoch >= 102) BOOST_CHECK_LE(pos::SlotTime(boundary, e), pos::SeedTime(epoch, e));
         last_boundary = boundary;
-        last_seed = seed;
     }
-    // The seed never stops blocks of stake before the 24-hour limit through a lag of the median time of up to 24 hours once
-    // the leads are 48 hours (from epoch 1216); in the ramp, through 9 + k hours (32 at its start, as the 16-hour limit
-    // was through 17).
+    for (const int64_t epoch : {g - 1, g, g + 1, int64_t{1'000'000}}) {
+        BOOST_CHECK_EQUAL(e.SeedLookahead(epoch), 32 * 3600);
+        BOOST_CHECK_EQUAL(e.SetLead(epoch), 32 * 3600);
+    }
+    // The known limitation (owner decision 2026-12-08): the seed outlasts the 24-hour limit through a lag of the median time
+    // of at most 9 hours (epochs are led up to t0 + lookahead - lag + an epoch); 16 hours, the limit before, through 17.
     const int64_t epoch_seconds{n * e.slot_seconds};
-    BOOST_CHECK_GE(e.SeedLookahead(g + 16) + epoch_seconds - 24 * 3600, e.slot_seconds * e.MaxUnanchoredSlots((g + 16) * n));
     BOOST_CHECK_EQUAL(e.SeedLookahead(g) + epoch_seconds - e.slot_seconds * e.MaxUnanchoredSlots(g * n), 9 * 3600);
-    // The unbonding and the proofs outlast the longer lead: a validator leads at most the lead and an epoch after its unbond.
-    BOOST_CHECK_GT(e.evidence_window_anchors * 600, e.SetLead(g + 16) + 2 * epoch_seconds);
-    BOOST_CHECK_GT(e.unbonding_anchors * 600, e.SetLead(g + 16) + epoch_seconds);
-    // The other networks: never (betanet and the test network have the 24-hour limit and 48-hour leads from their first epoch).
+    BOOST_CHECK_EQUAL(e.SeedLookahead(g) + epoch_seconds - e.slot_seconds * e.MaxUnanchoredSlots(g * n - 1), 17 * 3600);
+    // The other networks: never (betanet and the test network have the 24-hour limit from their first epoch).
     for (const ChainType type : {ChainType::ECASH_BETANET, ChainType::ECASH_TESTNET}) {
         const Consensus::PosParams o{CChainParams::Ecash(type)->GetConsensus().pos};
         BOOST_CHECK(!o.Gap24Active(1'000'000));
         BOOST_CHECK_EQUAL(o.MaxUnanchoredSlots(1'000'000 * o.slots_per_epoch), FASTBLOCKS_GAP_MAX_UNANCHORED_SLOTS);
-        BOOST_CHECK_EQUAL(o.SeedLookahead(1'000'000), 48 * 3600);
     }
     for (const auto& params : {CChainParams::Main(), CChainParams::TestNet(), CChainParams::SigNet({}), CChainParams::RegTest({})}) {
         const Consensus::PosParams& pos{params->GetConsensus().pos};
         BOOST_CHECK(!pos.Gap24Active(1'000'000));
         BOOST_CHECK_EQUAL(pos.MaxUnanchoredSlotsEver(), pos.max_unanchored_slots);
     }
-    // The ramp: by an epoch's length an epoch, the last step shorter if the difference is not a whole number of epochs;
-    // down at once.
+    // As regtest takes it (-testposparam): the long-gap rule from epoch 0, the 24-hour rule from epoch 5.
     Consensus::PosParams r;
     r.slot_seconds = 1;
     r.slots_per_epoch = 20;
-    BOOST_CHECK_EQUAL(r.Ramp(100, 150, 0), 100);
-    BOOST_CHECK_EQUAL(r.Ramp(100, 150, 1), 120);
-    BOOST_CHECK_EQUAL(r.Ramp(100, 150, 2), 140);
-    BOOST_CHECK_EQUAL(r.Ramp(100, 150, 3), 150);
-    BOOST_CHECK_EQUAL(r.Ramp(100, 150, std::numeric_limits<int64_t>::max()), 150);
-    BOOST_CHECK_EQUAL(r.Ramp(150, 100, 0), 100);
-    // As regtest takes it (-testposparam): the long-gap rule from epoch 0, the 24-hour rule from epoch 5.
     r.max_unanchored_slots = 20;
     r.gap_epoch = 0;
     r.gap_max_unanchored_slots = 40;
-    r.gap_seed_lookahead_seconds = 100;
-    r.gap_set_lead_seconds = 100;
     r.gap24_epoch = 5;
     r.gap24_max_unanchored_slots = 60;
-    r.gap24_seed_lookahead_seconds = 160;
-    r.gap24_set_lead_seconds = 160;
     BOOST_CHECK_EQUAL(r.MaxUnanchoredSlots(99), 40);
     BOOST_CHECK_EQUAL(r.MaxUnanchoredSlots(100), 60);
     BOOST_CHECK_EQUAL(r.MaxUnanchoredSlotsEver(), 60);
-    for (int64_t epoch : {4, 5, 6, 7, 8, 9}) BOOST_CHECK_EQUAL(r.SeedLookahead(epoch), std::min<int64_t>(160, 100 + 20 * std::max<int64_t>(0, epoch - 5)));
-    for (int64_t epoch : {5, 6, 7, 8}) BOOST_CHECK_EQUAL(pos::SeedTime(epoch, r), 0);
-    BOOST_CHECK_EQUAL(pos::SeedTime(9, r), 20);
 }
 
 BOOST_AUTO_TEST_CASE(staking_parameters)

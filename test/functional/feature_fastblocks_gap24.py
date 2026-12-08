@@ -5,8 +5,8 @@
 """FastBlocks: the 24-hour rule's unanchored limit (PosParams::gap24_epoch; doc/ecash-sidechains.md, "The 24-hour rule").
 
 eCash mainnet's rules scaled down on regtest (one-second slots, epochs of 20): the long-gap rule from epoch 0 with a limit
-of 40 slots (8.4.1's 16 hours), the 24-hour rule from epoch GAP24 with a limit of 60 (24 hours), its leads left as they
-were (100 s: the limit alone; the rise of the leads is feature_fastblocks_gap24_ramp.py's). Node 0 holds the three
+of 40 slots (8.4.1's 16 hours) and leads of 100 s, the 24-hour rule from epoch GAP24 with a limit of 60 (24 hours), the
+leads unchanged (as on eCash mainnet, where they stay 32 hours: the seeds and sets are those of before). Node 0 holds the three
 validators' keys and bids for every mainchain block; nodes 1 and 2 observe, node 1 with the rule, node 2 without it (as
 8.4.1). On mock time, a slot at a time:
 
@@ -65,8 +65,7 @@ class FastBlocksGap24Test(SidechainTest):
             self.connect_nodes(a, b)
 
     def rule_args(self, epoch):
-        return [f"-testposparam=gap24_epoch@{epoch}", f"-testposparam=gap24_max_unanchored_slots@{NEW_LIMIT}",
-                f"-testposparam=gap24_seed_lookahead_seconds@{LEAD}", f"-testposparam=gap24_set_lead_seconds@{LEAD}"]
+        return [f"-testposparam=gap24_epoch@{epoch}", f"-testposparam=gap24_max_unanchored_slots@{NEW_LIMIT}"]
 
     def validator_args(self, epoch):
         return self.side_args + self.rule_args(epoch) + [f"-validatorkeyfile={self.key_file}", "-validatoranchorbid=0.00001",

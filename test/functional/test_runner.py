@@ -179,7 +179,6 @@ BASE_SCRIPTS = [
     'feature_fastblocks_bootstrap.py',
     'feature_fastblocks_minvalidators.py',
     'feature_fastblocks_gap24.py',
-    'feature_fastblocks_gap24_ramp.py',
     'feature_fastblocks_slashing.py',
     'feature_fastblocks_p2p.py',
     'feature_fastblocks_fork.py',

@@ -128,8 +128,9 @@ class FastBlocksStakingTest(SidechainTest):
             raise AssertionError("a bond without its proof of possession")
         except JSONRPCException as e:
             message = e.error["message"]
-        assert f"signbondpop {XONLY[2]} " in message, message
+        # (signbondpop <owner> <key>: the owner first, since the hint was changed to run as written.)
         owner2 = message.split("(with ")[1].split(" as owner)")[0]
+        assert f"signbondpop {owner2} {XONLY[2]} " in message, message
         assert n0.getaddressinfo(owner2)["ismine"]
         # Its node signs it (signbondpop there; here signbondpop's formula).
         pop = bond_pop(KEYS[2], owner2, genesis)
