@@ -781,6 +781,14 @@ public:
                     pos.gap_set_lead_seconds = value;
                 } else if (name == "gap_max_unanchored_slots" && value >= 1) {
                     pos.gap_max_unanchored_slots = value;
+                } else if (name == "gap24_epoch" && value >= 0) {
+                    pos.gap24_epoch = value;
+                } else if (name == "gap24_seed_lookahead_seconds" && value >= 0) {
+                    pos.gap24_seed_lookahead_seconds = value;
+                } else if (name == "gap24_set_lead_seconds" && value >= 0) {
+                    pos.gap24_set_lead_seconds = value;
+                } else if (name == "gap24_max_unanchored_slots" && value >= 1) {
+                    pos.gap24_max_unanchored_slots = value;
                 } else if (name == "bootstrap_end_epoch" && value >= 0) {
                     pos.bootstrap_end_epoch = value;
                 } else if (name == "fork_height" && value >= 0 && value <= std::numeric_limits<int>::max()) {
@@ -867,6 +875,15 @@ public:
         };
     }
 };
+
+/**
+ * eCash mainnet's 24-hour rule (Consensus::PosParams::gap24_epoch; doc/ecash-sidechains.md, "The 24-hour rule"): its first
+ * epoch. One-hour epochs from the genesis time (2026-10-29 23:17:51 UTC): epoch 1200 starts 50 days later, 2026-12-18
+ * 23:17:51 UTC, ten days after the change was made (2026-12-08), for every validator to upgrade before it. PLACEHOLDER
+ * until the owner confirms it before the release (TODO(owner)): a later epoch if the release comes later; never one a
+ * released node has passed.
+ */
+static constexpr int64_t ECASH_MAINNET_GAP24_EPOCH{1200};
 
 /**
  * The networks of this sidechain on Backbone, on eCash (ECX): a sidechain of backboned on -chain=ecash, ecashbeta
@@ -1082,6 +1099,33 @@ public:
             // judged as by 8.3.4. Blocks of stake from block 10 take the sets the anchors made before it (blocks 1 to 9,
             // with the four bonds of blocks 3 and 4), with the bootstrap's lead.
             consensus.pos.fork_height = 10;
+            // The 24-hour rule (owner request 2026-12-08: "before releasing flush make it be able to last up to 24 hours
+            // without mainchain blocks"; on 2026-12-06 eCash went 12 hours without a block, the anchor that then landed
+            // anchored a Flush block 12 hours old, and blocks of stake halted 16 hours after that block). Hard fork, from
+            // epoch ECASH_MAINNET_GAP24_EPOCH (doc/ecash-sidechains.md, "The 24-hour rule"); every block of a slot before it
+            // is judged as by 8.4.1:
+            // - the unanchored limit 24 hours, 5760 slots (the other eCash networks' long-gap limit; FASTBLOCKS_GAP_MAX_
+            //   UNANCHORED_SLOTS, within the undo depth twice over);
+            // - the seed lookahead and the set lead 48 hours, the other eCash networks' too. Derived as above: epochs are
+            //   led up to t0 + lookahead - lag + an epoch, the limit stops the chain about 24 hours after t0. Kept at 32
+            //   hours the seed would stop it first through any lag of the median time over 9 hours, and a silence makes
+            //   such lags: the median of 11 blocks stays before it, so a block that lands after a 12-hour silence (as on
+            //   2026-12-06) has a median time about 13 hours behind it, and a second silence right after would halt the
+            //   chain at about 20 hours. At 48 hours: through a lag of up to 24 hours (the proportion of the generic rule).
+            //   The set lead as long, so the set is fixed before its seed's block can exist: bonds, unbonds and jails take
+            //   effect about 49 hours after their anchor (33 before), well within the week of unbonding and of proofs;
+            // - the transition (PosParams::Ramp): both leads rise from 32 hours at the rule's epoch E by an hour an epoch,
+            //   to 48 hours at E + 16. The time the seed is taken at and the set boundary stay at the start of E less 32
+            //   hours through E + 16 (17 epochs share that set and that seed block, each with its own seed, the epoch being
+            //   hashed in), then move on an epoch an epoch: neither ever goes back (the pruning of the sets, and the check
+            //   of the seeds a mainchain reorg moved, count on it), no anchor is skipped, and every set is fixed at its
+            //   seed's time or before (no epoch whose seed is known before its set: no leader grinding). A jump to 48
+            //   hours at once would take the seed's time back 16 hours, and the set boundary with it (sets already fixed
+            //   changed) or, held, after the seed (16 epochs open to grinding).
+            consensus.pos.gap24_epoch = ECASH_MAINNET_GAP24_EPOCH;
+            consensus.pos.gap24_max_unanchored_slots = FASTBLOCKS_GAP_MAX_UNANCHORED_SLOTS; // 24 hours of 15-second slots
+            consensus.pos.gap24_seed_lookahead_seconds = 48 * 3600;                         // two days, by an hour an epoch
+            consensus.pos.gap24_set_lead_seconds = 48 * 3600;                               // as long
         }
         // Not consensus: an anchor bid of at least 2 sat/vB (miners there took 2-3 sat/vB for BMM requests; 1 waited).
         consensus.pos.min_bid_rate_per_kvb = 2000;

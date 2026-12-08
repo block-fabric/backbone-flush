@@ -187,14 +187,62 @@ struct PosParams {
      * merged mined, are judged as by 8.3.4 (no rule they depend on changed). 0: from the first block.
      */
     int fork_height{0};
+    /**
+     * The 24-hour rule (doc/ecash-sidechains.md, "A mainchain gap", "The 24-hour rule"; owner request 2026-12-08, after
+     * eCash went 12 hours without a block on 2026-12-06): hard fork, from epoch gap24_epoch the unanchored limit is
+     * gap24_max_unanchored_slots, and the seed lookahead and the set lead rise to gap24_seed_lookahead_seconds and
+     * gap24_set_lead_seconds by an epoch's length an epoch (Ramp: the time the seed is taken at and the set boundary stay
+     * where they were at gap24_epoch until the longer lead passes them, so neither goes back and none skips an anchor).
+     * Before it every value is the long-gap rule's (or the one before it), as 8.4.1 has them. Never (the maximum) on the
+     * networks without it; regtest unless -testposparam=gap24_epoch@<epoch>.
+     */
+    int64_t gap24_epoch{std::numeric_limits<int64_t>::max()};
+    int64_t gap24_max_unanchored_slots{0};
+    int64_t gap24_seed_lookahead_seconds{0};
+    int64_t gap24_set_lead_seconds{0};
     bool GapActive(int64_t epoch) const { return epoch >= gap_epoch; }
+    bool Gap24Active(int64_t epoch) const { return epoch >= gap24_epoch; }
     bool Bootstrap(int64_t epoch) const { return epoch < bootstrap_end_epoch; }
-    int64_t SeedLookahead(int64_t epoch) const { return GapActive(epoch) ? gap_seed_lookahead_seconds : seed_lookahead_seconds; }
-    int64_t SetLead(int64_t epoch) const { return Bootstrap(epoch) ? 0 : GapActive(epoch) ? gap_set_lead_seconds : set_lead_seconds; }
-    /** The unanchored limit for a block of stake at `slot`. */
-    int64_t MaxUnanchoredSlots(int64_t slot) const { return slots_per_epoch > 0 && GapActive(slot / slots_per_epoch) ? gap_max_unanchored_slots : max_unanchored_slots; }
+    /** The seed lookahead and the set lead of the rules before the 24-hour rule. */
+    int64_t SeedLookaheadBefore24(int64_t epoch) const { return GapActive(epoch) ? gap_seed_lookahead_seconds : seed_lookahead_seconds; }
+    int64_t SetLeadBefore24(int64_t epoch) const { return Bootstrap(epoch) ? 0 : GapActive(epoch) ? gap_set_lead_seconds : set_lead_seconds; }
+    /**
+     * From `from` (the value of the epoch before gap24_epoch) to `to`, `k` epochs into the 24-hour rule: up by an epoch's
+     * length an epoch, so that the epoch's start less the value (the seed's time, the set boundary's) stays where it was
+     * at gap24_epoch until `to` is reached, then moves on an epoch an epoch. Down at once (a later time, never an earlier).
+     */
+    int64_t Ramp(int64_t from, int64_t to, int64_t k) const
+    {
+        const int64_t epoch_seconds{slots_per_epoch * slot_seconds};
+        if (to <= from || epoch_seconds <= 0) return to;
+        if (k >= (to - from + epoch_seconds - 1) / epoch_seconds) return to;
+        return from + std::max<int64_t>(k, 0) * epoch_seconds;
+    }
+    int64_t SeedLookahead(int64_t epoch) const
+    {
+        if (!Gap24Active(epoch)) return SeedLookaheadBefore24(epoch);
+        return Ramp(SeedLookaheadBefore24(gap24_epoch - 1), gap24_seed_lookahead_seconds, epoch - gap24_epoch);
+    }
+    int64_t SetLead(int64_t epoch) const
+    {
+        if (!Gap24Active(epoch) || Bootstrap(epoch)) return SetLeadBefore24(epoch);
+        return Ramp(SetLeadBefore24(gap24_epoch - 1), gap24_set_lead_seconds, epoch - gap24_epoch);
+    }
+    /** The unanchored limit for a block of stake at `slot` (the networks set it never lower for a later slot). */
+    int64_t MaxUnanchoredSlots(int64_t slot) const
+    {
+        if (slots_per_epoch <= 0) return max_unanchored_slots;
+        const int64_t epoch{slot / slots_per_epoch};
+        return Gap24Active(epoch) ? gap24_max_unanchored_slots : GapActive(epoch) ? gap_max_unanchored_slots : max_unanchored_slots;
+    }
     /** The largest unanchored limit of any slot: what walks of the block index that bound a run of blocks of stake allow for. */
-    int64_t MaxUnanchoredSlotsEver() const { return gap_epoch == std::numeric_limits<int64_t>::max() ? max_unanchored_slots : std::max(max_unanchored_slots, gap_max_unanchored_slots); }
+    int64_t MaxUnanchoredSlotsEver() const
+    {
+        int64_t most{max_unanchored_slots};
+        if (gap_epoch != std::numeric_limits<int64_t>::max()) most = std::max(most, gap_max_unanchored_slots);
+        if (gap24_epoch != std::numeric_limits<int64_t>::max()) most = std::max(most, gap24_max_unanchored_slots);
+        return most;
+    }
     //! Signing two blocks for one slot costs this share of the stake (bonded and unbonding), in basis points.
     int64_t slash_bps{1000};
     //! The block that carries the proof is paid 1/reporter_share_divisor of the penalty; the rest goes to the pot's reserve.

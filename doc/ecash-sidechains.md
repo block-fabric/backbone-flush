@@ -189,7 +189,78 @@ to t0 + lookahead − lag + an epoch, and the limit stops the chain about 16 hou
 while the lag is at most lookahead − 15 h. 32 hours gives room for a lag of 17 hours, three times the 5 h 20 min of
 2026-10-24 (the proportion of the 24-hour rule: the lookahead twice the limit). The set lead is as long: bonds,
 unbonds and jails take effect about 33 hours after their anchor (after the bootstrap). `ecashbeta` and `ecashtest`
-keep 24 h and 48 h.
+keep 24 h and 48 h. From epoch 1200 the 24-hour rule (below) brings eCash mainnet to 24 h and 48 h as well.
+
+### The 24-hour rule
+
+On 2026-12-06 eCash went 12 hours without a block; the anchor that then landed anchored a Flush block 12 hours old, and
+blocks of stake halted 16 hours after that block. The owner's request (2026-12-08): before the release, Flush lasts up to
+24 hours without mainchain blocks. (Not consensus, and separate: since 8.4.2 a bid that waits long for its eCash block
+names the chain's newest block again, `-validatoranchorbidrefresh`, so the anchor that ends a silence covers the blocks
+made in it.)
+
+**A hard fork of eCash mainnet**, from epoch `gap24_epoch` = **1200**: the first slot of that epoch is 2026-12-18
+23:17:51 UTC (one-hour epochs from the genesis time, 2026-10-29 23:17:51 UTC), ten days after the change was made;
+`ECASH_MAINNET_GAP24_EPOCH` in `kernel/chainparams.cpp`, to be confirmed by the owner before the release. **Every
+validator, and every node that follows the chain, must run 8.4.2 or later before that time.** A node of 8.4.1 or before
+takes another seed from epoch 1201 (below), so it refuses the chain's blocks of stake from the first slot whose leader
+it reads otherwise (`bad-pos-sig`), and, in a silence of the mainchain, every block of stake 16 hours or more after the
+first one no anchor covers (`bad-pos-unanchored`). Every block of a slot before epoch 1200 is judged as by 8.4.1. No
+other network has it: `ecashbeta` and `ecashtest` have had these values from their first epoch (`gap24_epoch` never),
+and the Chains networks never; on regtest `-testposparam=gap24_epoch@<epoch>` with `gap24_max_unanchored_slots`,
+`gap24_seed_lookahead_seconds`, `gap24_set_lead_seconds`.
+
+| From epoch 1200 | Before (8.4.1) | From the rule |
+|---|---|---|
+| `MaxUnanchoredSlots` (of a block's slot) | 3840 (16 h) | 5760 (24 h, `gap24_max_unanchored_slots`) |
+| `SeedLookahead` | 32 h | 32 h + 1 h an epoch from epoch 1200: 48 h from epoch 1216 (`gap24_seed_lookahead_seconds`) |
+| `SetLead` | 32 h | as the lookahead (`gap24_set_lead_seconds`) |
+| a bond, an unbond, a jail counts | about 33 h after its anchor | about 49 h after |
+| a lag of the median time the seed outlasts the limit through | 17 h | 9 h + 1 h an epoch from epoch 1200, 25 h from epoch 1216 |
+
+- **The limit.** A block of stake at a slot of epoch 1200 or later is valid up to 5760 slots after the first block no
+  anchor covers (`bad-pos-unanchored` from there), whenever that first block came. A run that started before epoch 1200
+  takes the limit of each block's slot: if it stopped at 3840 before epoch 1200, blocks of stake start again at the
+  first slot of epoch 1200 if it is within 5760 of the run's first block, and the slots between were nobody's to fill
+  (liveness charges no leader for them: `ConnectBlock`'s `skip_stopped`; before the rule the limit of every slot charged
+  is the block's own, so nothing changes there). 5760 is the long-gap limit of the other eCash networks
+  (`FASTBLOCKS_GAP_MAX_UNANCHORED_SLOTS`): the undo depth (12,960) covers such a run twice with a margin, and every walk
+  bounded by `MaxUnanchoredSlotsEver` (5760 on eCash mainnet now) allows for it.
+- **Why the leads change too.** The seed stops blocks of stake at t0 + lookahead − lag + an epoch (t0 the last eCash
+  block, lag how far its median time is behind it), the limit about 24 hours after t0. Kept at 32 hours, the seed would
+  stop the chain first through any lag over 9 hours, and a silence makes such lags: the median of 11 blocks stays
+  before it, so the block that lands after a 12-hour silence, as on 2026-12-06, has a median time about 13 hours behind
+  it, and a second silence right after would halt the chain at about 20 hours. At 48 hours the seed outlasts the limit
+  through a lag of up to 25 hours, as on the other eCash networks; the set lead is as long, so a set is fixed before its
+  seed's block can exist (no key or stake picked for a known seed).
+- **The transition** (`PosParams::Ramp`). Both leads rise from 32 hours by an hour an epoch: 32 h at epoch 1200, 33 h at
+  1201, ..., 48 h at 1216 and after. The epoch's start less the lead, which is both the time the seed is taken at
+  (`pos::SeedTime`) and the set boundary (`pos::SetBoundary`), therefore stays at 2026-12-17 15:17:51 UTC (the start of
+  epoch 1200 less 32 hours) for epochs 1200 to 1216, then moves on an hour an epoch again. So:
+  - no epoch is without a well-defined seed: the 17 epochs take the same eCash block (the highest of a median time at or
+    before that time), each its own seed (the epoch is hashed in), known as soon as epoch 1200's is;
+  - the seed's time never goes back (the check of the seeds a mainchain reorganisation moved counts on it: the seed of an
+    earlier epoch is a block at or below a later one's), and the set boundary never goes back nor skips an anchor (the
+    pruning of the sets counts on it): the 17 epochs share the set fixed before 2026-12-17 15:17:51 UTC, as the epochs
+    after the bootstrap shared one;
+  - every set is fixed at its seed's time or before, through the transition too: no epoch opens a window for leader
+    grinding. (A jump to 48 hours at once would take the seed's time back 16 hours and the set boundary with it,
+    changing sets already fixed; or, the boundary held, fix 16 epochs' sets after their seeds are known.)
+  - What it costs: a bond, an unbond or a jail anchored from 2026-12-17 15:17:51 UTC counts from epoch 1217
+    (2026-12-19 16:17:51 UTC) on, about 49 hours after its anchor from then on; a jailed validator stays in the shared
+    set until then (as jails did in the bootstrap's shared set). Nobody is dropped from or added to a set otherwise: the
+    shared set is the one the 8.4.1 rules had fixed for epoch 1200. Unbonding (1008 anchors) and the evidence window
+    (1007) remain far past the 49 hours a validator still leads after it unbonds.
+- **The anchor bidder.** The stall pressure is the run over the limit in force, so the stall boost
+  (`-validatoranchorbidescalation`, 0.5) starts 12 hours into a run rather than 8, with 12 hours left to land a bid
+  rather than 8; the heartbeat (`heartbeathours`, 6 h) and the bids for work waiting for an anchor do not depend on the
+  limit. In a silence of eCash no bid helps; the bidder's job is the anchor when eCash comes back, which
+  `-validatoranchorbidrefresh` makes cover the newest block.
+- **Tests**: `fastblocks_tests` `gap24_rule` (every value before epoch 1200 as 8.4.1's, the limit and the leads after,
+  the seed's time and the set boundary never back, every set before its seed); `feature_fastblocks_gap24.py` (scaled:
+  before the rule's epoch a block past the earlier limit is refused; from it a silence runs to the new limit, a node
+  without the rule splits at the earlier one); `feature_fastblocks_gap24_ramp.py` (the chain through the rise of the
+  leads, a node without the rule splitting at the second epoch, a silence to the new limit with the longer leads).
 
 ### The bootstrap
 
@@ -232,7 +303,8 @@ gap as one long spacing; the mainchain link (`main_behind_margin`, IBD) sees a q
 unbonding, proofs and the reserve's payouts count anchors, so they pause. Liveness charges a block of stake for an
 epoch of missed slots at most, and from `jail_fix_height` no jail leaves too few validators, so a resumption after a
 halt jails nobody out of the set. The anchorer's stall boost (`-validatoranchorbidescalation`, 0.5 of the unanchored
-limit) now starts 12 hours into a run; 0.15 starts it at about 3.6 hours, as before. In the app, the Finality card says
+limit) now starts 12 hours into a run (eCash mainnet: 8 hours, 12 from the 24-hour rule); 0.15 starts it at about 3.6
+hours, as before. In the app, the Finality card says
 when no eCash block came for half an hour: the new blocks stay soft until one anchors them, and how long blocks of stake go on.
 
 **Unbonding and proofs.** A week of anchors (1008; three days, 432, on `ecashtest`, which must outlast the set lead), and

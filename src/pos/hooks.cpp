@@ -1005,10 +1005,15 @@ bool FastBlocksHooks::AfterBlock(sidechain::State& state, const CBlock& block, i
         int64_t charged_from{std::max(fast.last_pos_slot + 1, slot - m_params.slots_per_epoch)};
         if (fast.last_pos_slot < 0 && JailFixActive(height)) charged_from = slot;
         int64_t charged_until{slot};
+        // (A block of the 24-hour rule, gap24_epoch: a run that stopped at the earlier limit before the rule's first slot goes
+        // on from it, to the rule's limit; the slots between, at or past the limit of their own slot, were nobody's to fill
+        // either. Blocks before the rule charge as 8.4.1 did.)
+        bool skip_stopped{false};
         if (prev->nHeight > 0 && !prev->m_ext) {
             charged_from = std::max(charged_from, SlotOf(prev->nTime, m_params) + 1);
         } else if (before_step_unanchored >= 0) {
             charged_until = std::min(charged_until, before_step_unanchored + m_params.MaxUnanchoredSlots(slot));
+            skip_stopped = m_params.Gap24Active(EpochOf(slot, m_params));
         }
         std::vector<std::pair<int64_t, uint256>> missed;
         std::map<int64_t, SlotLeader> epochs;
@@ -1018,6 +1023,7 @@ bool FastBlocksHooks::AfterBlock(sidechain::State& state, const CBlock& block, i
             if (found == epochs.end()) found = epochs.emplace(epoch, LeaderOf(*prev, epoch * m_params.slots_per_epoch, &state.View())).first;
             const SlotLeader& schedule{found->second};
             if (schedule.status != LeaderStatus::OK) continue;
+            if (skip_stopped && at - before_step_unanchored >= m_params.MaxUnanchoredSlots(at)) continue;
             if (const auto index{schedule.set->Leader(at, schedule.seed)}) missed.emplace_back(at, schedule.set->Validators()[*index].pubkey);
         }
         // The seeds the chain below read agree with the record: else a mainchain reorg moved them, and
@@ -2346,7 +2352,7 @@ CAmount FastBlocksHooks::ValueAtRisk(const CBlockIndex* tip, int anchored_height
     ChainstateManager* chainman{Chainman()};
     if (!chainman || !tip) return 0;
     // The blocks above the last one anchored: blocks of stake (and the acknowledgements among them), max_unanchored_slots
-    // of them at most (3840 on eCash mainnet). Each is read once while it is in the run; the run's total once a tip.
+    // of them at most (3840 on eCash mainnet, 5760 from its 24-hour rule). Each is read once while it is in the run; the run's total once a tip.
     {
         LOCK(m_risk_mutex);
         if (m_risk_for == tip->GetBlockHash() && m_risk_anchored == anchored_height) return m_risk_value;

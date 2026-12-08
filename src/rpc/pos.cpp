@@ -587,6 +587,7 @@ RPCMethod getposinfo()
             {RPCResult::Type::NUM, "setleadseconds", "The validator set of the current epoch is fixed by an anchor at least an epoch, and at least this long, before it starts (set_lead_seconds, or the long-gap rule's)"},
             {RPCResult::Type::NUM, "seedlookaheadseconds", "The seed of the current epoch is the mainchain block whose median time is this long before it starts (seed_lookahead_seconds, or the long-gap rule's)"},
             {RPCResult::Type::NUM, "gapepoch", "The first epoch of the long-gap rule (blocks of stake go on for 24 hours without BMM, and no seed stops them first), -1 if never"},
+            {RPCResult::Type::NUM, "gap24epoch", "The first epoch of the 24-hour rule (eCash mainnet: the unanchored limit 24 hours, the seed lookahead and the set lead rising to 48 hours an hour an epoch), -1 if never"},
             {RPCResult::Type::OBJ, "gap", /*optional=*/true, "How long blocks of stake can go on if no mainchain block comes from now (with a mainchain record)",
             {
                 {RPCResult::Type::NUM_TIME, "mainmediantime", "The median time of the last mainchain block on record"},
@@ -675,6 +676,7 @@ RPCMethod getposinfo()
     result.pushKV("setleadseconds", params.SetLead(epoch_now));
     result.pushKV("seedlookaheadseconds", params.SeedLookahead(epoch_now));
     result.pushKV("gapepoch", params.gap_epoch == std::numeric_limits<int64_t>::max() ? int64_t{-1} : params.gap_epoch);
+    result.pushKV("gap24epoch", params.gap24_epoch == std::numeric_limits<int64_t>::max() ? int64_t{-1} : params.gap24_epoch);
     const auto main_tip{chainman.m_mainchain ? chainman.m_mainchain->GetBlock(chainman.m_mainchain->Height()) : std::nullopt};
     if (main_tip && params.slots_per_epoch > 0) {
         // The last epoch whose seed is known (pos::SeedHeight: its seed time before the last median time), from now on.
@@ -687,7 +689,9 @@ RPCMethod getposinfo()
         gap.pushKV("seedsuntil", seeds_until);
         int64_t until{seeds_until};
         if (fast.first_unanchored_slot >= 0) {
-            const int64_t unanchored{pos::SlotTime(fast.first_unanchored_slot + params.MaxUnanchoredSlots(slot), params)};
+            // (The limit of the slot it stops at: past the 24-hour rule's first slot, the rule's.)
+            const int64_t stop{fast.first_unanchored_slot + params.MaxUnanchoredSlots(slot)};
+            const int64_t unanchored{pos::SlotTime(std::max(stop, fast.first_unanchored_slot + params.MaxUnanchoredSlots(stop)), params)};
             gap.pushKV("unanchoreduntil", unanchored);
             until = std::min(until, unanchored);
         }
